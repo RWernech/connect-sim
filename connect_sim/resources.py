@@ -36,6 +36,8 @@ class CaseStore:
                 continue
             if fdef.get("type") == "single_select":
                 options = fdef.get("options")
+                if options is None and fdef.get("opcoes"):
+                    _, options, _ = self.config.option_values(fdef["opcoes"])
                 if options is None:
                     notes.append(f"'{fname}' sem lista de opcoes no config; valor nao validado")
                 elif value not in options:

@@ -30,6 +30,7 @@ class Scenario:
     queues: dict = field(default_factory=dict)
     lambdas: dict = field(default_factory=dict)
     profile: str = "found"
+    profile_arn: str = ""
     case_link_fails: bool = False
     expect: dict = field(default_factory=dict)
     expect_divergence: bool = False
@@ -49,6 +50,7 @@ def load_scenario(path):
         queues=raw.get("queues", {}),
         lambdas=raw.get("lambdas", {}),
         profile=raw.get("profile", "found"),
+        profile_arn=raw.get("profile_arn", ""),
         case_link_fails=bool(raw.get("case_link_fails", False)),
         expect=raw.get("expect", {}),
         expect_divergence=bool(raw.get("expect_divergence", False)),
@@ -98,4 +100,13 @@ def mismatches(result, expect):
         got = result.attributes.get(key)
         if got != value:
             problems.append(f"atributo {key}: esperado {value!r}, obtido {got!r}")
+    if "case_fields" in expect:
+        if not result.cases:
+            problems.append("campos do caso esperados, mas nenhum caso foi criado")
+        else:
+            fields = result.cases[0].get("fields", {})
+            for key, value in expect["case_fields"].items():
+                got = fields.get(key)
+                if got != value:
+                    problems.append(f"campo do caso {key}: esperado {value!r}, obtido {got!r}")
     return problems

@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 PLACEHOLDER = re.compile(r"\{\{\s*([a-z]+)\.([A-Za-z0-9_\-]+)(?:\.([A-Za-z0-9_\-]+))?\s*\}\}")
+UUID_IN_ARN = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 DEFAULT_KEY = {"queue": "id", "view": "id", "template": "id", "lambda": "arn", "module": "id"}
 TABLES = {"queue": "queues", "view": "views", "template": "templates", "lambda": "lambdas", "module": "modules"}
 
@@ -65,8 +66,18 @@ class Config:
             self.reverse[str(value)] = ref
 
     def ref_for(self, value):
-        """Return (kind, name, sub) for a real ID or ARN, or None."""
-        return self.reverse.get(str(value))
+        """Return (kind, name, sub) for a real ID or ARN, or None.
+
+        The config stores bare IDs, while flows store ARNs such as
+        arn:...:view/<id>:$LATEST. An ARN is matched by the ID it carries.
+        """
+        text = str(value)
+        hit = self.reverse.get(text)
+        if hit is None:
+            found = UUID_IN_ARN.findall(text)
+            if found:
+                hit = self.reverse.get(found[-1].lower())
+        return hit
 
     def value(self, kind, name, sub=None):
         """Return the value behind one placeholder, or raise ConfigError."""

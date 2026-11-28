@@ -25,7 +25,10 @@ SEM_EFEITO_NA_ROTA = frozenset({
     "UpdateContactTextToSpeechVoice",
     "UpdateContactData",
 })
-KNOWN_ROOTS = {"Attributes", "External", "StoredCustomerInput", "Views", "ContactData", "Case"}
+KNOWN_ROOTS = {"Attributes", "External", "StoredCustomerInput", "Views", "ContactData", "Case", "Customer"}
+# Perfil ficticio com a conta de exemplo 111122223333; o cenario pode trazer o perfil real do teste.
+DEFAULT_PROFILE_ARN = "arn:aws:profile:us-east-1:111122223333:domains/sim-domain/profiles/sim-profile-0001"
+VIEW_DEFAULT = "@default"
 DEFAULT_CONTACT = {
     "ContactId": "contato-simulado-0001",
     "Channel": "CHAT",
@@ -114,6 +117,8 @@ class Engine:
         self.external = None
         self.stored_input = None
         self.view_data = {}
+        self.view_defaults = {}
+        self.customer = {}
         self.target_queue = None
         self.inputs = list(scenario.inputs)
         self.views = {name: list(items) for name, items in scenario.views.items()}
@@ -260,6 +265,8 @@ class Engine:
             return self.contact.get(".".join(rest))
         if root == "Case":
             return self.last_case.get(".".join(rest))
+        if root == "Customer":
+            return self.customer.get(".".join(rest))
         return None
 
     # Handlers. Each one takes resolved Parameters and returns a Step.
@@ -345,9 +352,20 @@ class Engine:
         queue = self.views.get(name, [])
         if not queue:
             return Step(error="TimeLimitExceeded", message=f"view '{name}' sem resposta do agente (roteiro vazio)")
+        self.view_defaults = {
+            key: (spec.get("DefaultValue") if isinstance(spec, dict) else spec)
+            for key, spec in (params.get("ViewData") or {}).items()
+        }
         answer = queue.pop(0)
-        self.view_data = dict(answer.get("data", {}))
+        self.view_data = {key: self._answer_value(key, value) for key, value in answer.get("data", {}).items()}
         return Step(result=answer.get("action"), message=f"view '{name}' respondeu acao {answer.get('action')!r}")
+
+    def _answer_value(self, key, value):
+        """Return the value the agent submitted for one field. VIEW_DEFAULT means the value the view showed."""
+        if value != VIEW_DEFAULT:
+            return value
+        shown = self.view_defaults.get(key)
+        return "" if shown is None else shown
 
     def _do_Compare(self, params):
         value = params.get("ComparisonValue")
@@ -375,12 +393,10 @@ class Engine:
             return Step(error="NoMatchingError", message="template de caso nao esta no config")
         template = ref[1]
         fields, notes = {}, []
+        # Mapeia pelo template usado: um mesmo ID de campo pode aparecer em mais de um template do config.
+        by_id = {fdef.get("id"): fname for fname, fdef in self.config.templates[template].get("fields", {}).items()}
         for key_id, value in (params.get("CaseRequestFields") or {}).items():
-            fref = self.config.ref_for(key_id)
-            if fref is not None and fref[0] == "field" and fref[1] == template:
-                fields[fref[2]] = value
-            else:
-                fields[key_id] = value
+            fields[by_id.get(key_id, key_id)] = value
         case_id, problems, more = self.cases.create(template, fields)
         notes += more
         if problems:
@@ -415,6 +431,7 @@ class Engine:
         sub.attrs, sub.inputs, sub.views = self.attrs, self.inputs, self.views
         sub.cases, sub.contact, sub.last_case = self.cases, self.contact, self.last_case
         sub.external, sub.stored_input, sub.view_data = self.external, self.stored_input, self.view_data
+        sub.customer = self.customer
         sub.target_queue, sub.depth = self.target_queue, self.depth + 1
         result = sub.run()
         self.external, self.stored_input, self.view_data = sub.external, sub.stored_input, sub.view_data
@@ -431,6 +448,7 @@ class Engine:
             return Step(error="NoneFoundError", message="perfil nao encontrado (cenario)")
         if self.sc.profile == "multiple":
             return Step(error="MultipleFoundError", message="mais de um perfil (cenario)")
+        self.customer = {"ProfileARN": self.sc.profile_arn or DEFAULT_PROFILE_ARN}
         return Step(message=f"perfil encontrado para {_find_key(params, 'IdentifierValue')!r}")
 
     def _do_GetCase(self, params):

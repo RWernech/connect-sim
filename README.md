@@ -153,6 +153,7 @@ Um cenário é um JSON com estas chaves:
 - `views`: o que o agente responde na view.
 - `queues`: o estado das filas.
 - `lambdas`: o retorno de Lambda ou uma falha simulada.
+- `profile` e `profile_arn`: o resultado do GetCustomerProfile (`found`, `none` ou `multiple`) e o `ProfileARN` devolvido. Sem `profile_arn`, o simulador usa um perfil de exemplo.
 - `expect`: o resultado esperado.
 
 O cenário `caminho-feliz` mostra as chaves principais. O cliente digita o código `000000000001`, o agente escolhe `Reclamacao` na view e o contato vai para a fila:
@@ -177,7 +178,7 @@ O cenário `caminho-feliz` mostra as chaves principais. O cliente digita o códi
 }
 ```
 
-O bloco `expect` pode checar `outcome`, `path` (lista exata de blocos), `failed_at` e `attributes`. Um cenário sem `expect` passa quando o flow termina em `end_flow` ou `disconnected`.
+O bloco `expect` pode checar `outcome`, `path` (lista exata de blocos), `failed_at`, `cases` (quantidade de casos criados), `attributes` e `case_fields`. `case_fields` confere os campos do primeiro caso criado, pelo nome que o config dá ao campo no template, por exemplo `{"motivo": "Univers"}`. Um cenário sem `expect` passa quando o flow termina em `end_flow` ou `disconnected`.
 
 Valores de `outcome`:
 
@@ -189,13 +190,19 @@ Valores de `outcome`:
 
 Ação de view em cenário e em flow pode usar placeholder, como `{{view.triagem.acao_enviar}}`. A config lista as ações da view em `acao_*` (ou na lista `actions`). Uma ação que a view não responde falha antes da execução.
 
+Um dado de view pode ser `"@default"`. O simulador então usa o valor que a view mostrou ao agente naquele render, que é o `DefaultValue` do ViewData. Assim um campo que vem preenchido da tabulação chega ao CreateCase só se a view o exibiu. Sem `@default`, o cenário precisa informar o valor digitado.
+
 ### Divergência conhecida
 
 Um cenário com `"expect_divergence": true` passa quando a execução diverge do bloco `expect`. Sem divergência, o cenário falha, porque o problema conhecido deixou de reproduzir. Um cenário com `expect_divergence` sem bloco `expect` falha com erro de configuração.
 
 ## Configuração por cliente
 
-O flow não traz IDs reais. Ele usa placeholders, como `{{queue.atendimento.id}}`, `{{view.triagem.id}}`, `{{template.caso_padrao.id}}`, `{{field.caso_padrao.motivo}}` e `{{lambda.lookup_cliente.arn}}`. O arquivo de config dá o valor de cada placeholder, então o mesmo flow genérico serve a vários clientes.
+Um flow genérico usa placeholders, como `{{queue.atendimento.id}}`, `{{view.triagem.id}}`, `{{template.caso_padrao.id}}`, `{{field.caso_padrao.motivo}}` e `{{lambda.lookup_cliente.arn}}`. O arquivo de config dá o valor de cada placeholder, então o mesmo flow genérico serve a vários clientes.
+
+Um flow exportado da conta traz IDs e ARNs reais, e o config também pode guardar esses valores. Um ARN de view, módulo ou fila casa com o ID que ele carrega, incluindo o sufixo `:$LATEST`. Um campo que aparece em mais de um template casa com o template que o CreateCase usa.
+
+Um módulo entra no config com `id` e `file`. Quando o flow chama `InvokeFlowModule`, o simulador roda o arquivo do módulo com o mesmo config e o mesmo cenário.
 
 Para criar a config de um cliente novo:
 
@@ -206,6 +213,8 @@ Para criar a config de um cliente novo:
 Para um cenário que não precisa rodar o código, use `"lambdas": {"nome": {"response": {...}}}`.
 
 Campo `opcoes`: aponta para um arquivo local com as opções de um campo SingleSelect. O `check` acusa qualquer Compare sobre o atributo configurado que teste um valor fora das opções ativas. Isso vale também para módulos chamados por `InvokeFlowModule` com `{{module.<nome>}}`.
+
+Campo de template: com `"type": "single_select"` e `"opcoes": "<nome>"`, o CreateCase aceita só as opções ativas do export `opcoes-<nome>.json`. Com `"required": true`, um valor vazio para o CreateCase, e o caso não é criado.
 
 ## Regras que o check aplica
 
