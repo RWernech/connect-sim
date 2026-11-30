@@ -8,7 +8,10 @@ Action types without a verified rule get the structural checks only.
 The check also reads the local config. It confirms that a ShowView condition names
 an action the view answers, that a Compare on a catalog attribute tests only
 active options from the local export, and it runs the same checks on every module
-the flow calls. None of this calls AWS.
+the flow calls. A reference is resolved the same way the run resolves it: a
+placeholder, or a real ID or ARN that the config names. A real ARN the config does
+not name is reported as INFO, because the run only fails when that block executes.
+None of this calls AWS.
 """
 
 import json
@@ -65,6 +68,15 @@ FORBIDDEN_IDS = frozenset({
     "__proto__", "constructor", "__defineGetter__", "__defineSetter__", "toString",
     "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "valueOf",
 })
+
+
+ARN_KINDS = (
+    ("lambda", ":function:"),
+    ("queue", ":queue/"),
+    ("view", ":view/"),
+    ("module", ":flow-module/"),
+    ("flow", ":contact-flow/"),
+)
 
 
 @dataclass(frozen=True)
@@ -191,8 +203,9 @@ def _check_parameters(ident, kind, params, transitions, add):
             add("WARN", ident, "ResponseValidation ausente ou invalido")
     elif kind == "ShowView":
         view = params.get("ViewResource") or {}
-        if not view.get("Id") or not view.get("Version"):
-            add("ERROR", ident, "ShowView precisa de ViewResource com Id e Version")
+        # Version is optional: the export keeps the version in the Id, as "<id>:$LATEST".
+        if not view.get("Id"):
+            add("ERROR", ident, "ShowView precisa de ViewResource com Id")
     elif kind == "UpdateContactAttributes":
         if not isinstance(params.get("Attributes"), dict):
             add("ERROR", ident, "Attributes ausente ou nao e objeto")
@@ -212,6 +225,65 @@ def _check_parameters(ident, kind, params, transitions, add):
             add("ERROR", ident, "Compare precisa de ComparisonValue")
 
 
+def _label(ref):
+    return f"{ref[0]}.{ref[1]}"
+
+
+def _resolve(text, config):
+    """Return (kind, name, sub) for a placeholder, or for a real ID or ARN the config names. Else None."""
+    if config is None or not isinstance(text, str) or not text:
+        return None
+    match = PLACEHOLDER.fullmatch(text)
+    if match:
+        return match.group(1), match.group(2), match.group(3)
+    return config.ref_for(text)
+
+
+def _real_refs(obj, config):
+    """Yield the config entries that real IDs or ARNs in obj name. Fields are left to CreateCase, which knows its template."""
+    for text in iter_strings(obj):
+        if not text or "{{" in text:
+            continue
+        ref = config.ref_for(text)
+        if ref is not None and ref[0] != "field":
+            yield ref
+
+
+def _unconfigured_refs(obj, config):
+    """Return (kind, short name) for each real ARN in obj that the config does not name."""
+    found = []
+    for text in iter_strings(obj):
+        if not text.startswith("arn:") or "{{" in text or config.ref_for(text) is not None:
+            continue
+        for kind, marker in ARN_KINDS:
+            if marker in text:
+                short = text.rsplit(":", 1)[-1] if kind == "lambda" else text.rsplit("/", 1)[-1]
+                found.append((kind, short))
+                break
+    return found
+
+
+def _unconfigured_message(items):
+    """items: (block, [(kind, short name)]). One line for the whole flow, so a large export stays readable."""
+    pairs = sorted({pair for _ident, refs in items for pair in refs})
+    shown = ", ".join(f"{kind} {short}" for kind, short in pairs[:6])
+    more = f" e mais {len(pairs) - 6}" if len(pairs) > 6 else ""
+    return (f"{len(items)} bloco(s) usam recurso real que o config nao tem ({shown}{more}); "
+            "ao ser executado, cada um falha com NoMatchingError")
+
+
+def _case_fields_used(params, config, used):
+    """Mark the template fields a CreateCase sends. A real field ID is matched in the template that CreateCase uses."""
+    ref = _resolve(str(params.get("CaseTemplateId", "")), config)
+    if not ref or ref[0] != "template":
+        return
+    fields = config.templates.get(ref[1], {}).get("fields", {})
+    by_id = {str(fdef.get("id")): fname for fname, fdef in fields.items()}
+    for key in params.get("CaseRequestFields") or {}:
+        if key in by_id:
+            used.add(("field", ref[1], by_id[key]))
+
+
 def _check_references(ident, obj, config, used, add):
     for kind, name, sub in iter_placeholders(obj):
         used.add((kind, name, sub))
@@ -221,6 +293,8 @@ def _check_references(ident, obj, config, used, add):
             config.value(kind, name, sub)
         except ConfigError as exc:
             add("ERROR", ident, f"referencia sem valor no config: {exc}")
+    if config is not None:
+        used.update(_real_refs(obj, config))
     for text in iter_strings(obj):
         if "{{" in text and not PLACEHOLDER.search(text):
             add("ERROR", ident, f"placeholder mal formado: {text}")
@@ -228,10 +302,10 @@ def _check_references(ident, obj, config, used, add):
 
 def _check_system_fields(ident, params, config, add):
     """Warn when a template's system field is not set by CreateCase."""
-    match = PLACEHOLDER.fullmatch(str(params.get("CaseTemplateId", "")))
-    if not match or match.group(1) != "template":
+    ref = _resolve(str(params.get("CaseTemplateId", "")), config)
+    if not ref or ref[0] != "template":
         return
-    tmpl = config.templates.get(match.group(2))
+    tmpl = config.templates.get(ref[1])
     if tmpl is None:
         return
     given = {config.resolve(key, []) for key in (params.get("CaseRequestFields") or {})}
@@ -243,10 +317,10 @@ def _check_system_fields(ident, params, config, add):
 def _check_view_actions(ident, params, transitions, config, add):
     """Each ShowView condition must name an action that the configured view answers."""
     view_id = str((params.get("ViewResource") or {}).get("Id", ""))
-    match = PLACEHOLDER.fullmatch(view_id)
-    if not match or match.group(1) != "view":
+    ref = _resolve(view_id, config)
+    if not ref or ref[0] != "view":
         return
-    name = match.group(2)
+    name = ref[1]
     allowed = config.view_actions(name)
     if allowed is None:
         return  # a missing view is already reported by the reference check
@@ -286,10 +360,10 @@ def _check_compare_options(ident, params, transitions, config, add):
 
 def _check_module(ident, params, config, report, depth, add):
     """Run the same checks on the module a block calls, so its rules are covered too."""
-    match = PLACEHOLDER.fullmatch(str(params.get("FlowModuleId", "")))
-    if not match or match.group(1) != "module":
+    ref = _resolve(str(params.get("FlowModuleId", "")), config)
+    if not ref or ref[0] != "module":
         return
-    entry = config.modules.get(match.group(2))
+    entry = config.modules.get(ref[1])
     if entry is None or "file" not in entry:
         return  # a missing module is already reported by the reference check
     path = config.base_dir / entry["file"]
@@ -315,8 +389,12 @@ def check(flow, config=None, depth=0):
         add("WARN", "topo", "campo Version ausente")
     if flow.start is None:
         add("ERROR", "topo", "campo StartAction ausente")
+    if config is not None and depth == 0:
+        for key, before, after in config.duplicates:
+            add("WARN", "config", f"ID {key} aparece em {_label(before)} e {_label(after)}; a referencia vai para o ultimo")
 
     seen = set()
+    unconfigured = []
     for action in flow.action_list:
         ident = action.get("Identifier")
         if not isinstance(ident, str) or not ident:
@@ -337,7 +415,11 @@ def check(flow, config=None, depth=0):
         _check_references(ident, transitions, config, report.used, add)
         if config is None or not isinstance(params, dict):
             continue
+        refs = _unconfigured_refs(params, config)
+        if refs:
+            unconfigured.append((ident, refs))
         if kind == "CreateCase":
+            _case_fields_used(params, config, report.used)
             _check_system_fields(ident, params, config, add)
         elif kind == "ShowView":
             _check_view_actions(ident, params, transitions, config, add)
@@ -346,6 +428,8 @@ def check(flow, config=None, depth=0):
         elif kind == "InvokeFlowModule" and depth < MAX_MODULE_DEPTH:
             _check_module(ident, params, config, report, depth, add)
 
+    if unconfigured:
+        add("INFO", "recursos reais", _unconfigured_message(unconfigured))
     if flow.start is not None and flow.start not in flow.actions:
         add("ERROR", "topo", f"StartAction '{flow.start}' nao existe no fluxo")
     elif flow.start is not None:
@@ -360,6 +444,9 @@ def check(flow, config=None, depth=0):
         for ident in flow.actions:
             if ident not in reached:
                 add("WARN", ident, "inalcancavel a partir do StartAction")
+    if depth == 0:
+        # Um modulo chamado por mais de um bloco gera o mesmo achado; mostra uma vez.
+        report.findings = list(dict.fromkeys(report.findings))
     return report
 
 

@@ -45,6 +45,7 @@ class Config:
         self.opcionais = frozenset(raw.get("atributos_opcionais", []))
         self.divergencias_arquivo = raw.get("divergencias_aceitas")
         self.reverse = {}
+        self.duplicates = []
         self._index()
 
     def _index(self):
@@ -55,15 +56,21 @@ class Config:
         for name, tmpl in self.templates.items():
             self._put(tmpl.get("id"), ("template", name, "id"))
             for fname, fdef in tmpl.get("fields", {}).items():
-                self._put(fdef.get("id"), ("field", name, fname))
+                # Um campo pode estar em mais de um template; por isso campos nao contam como repetidos.
+                self._put(fdef.get("id"), ("field", name, fname), unique=False)
         for name, entry in self.lambdas.items():
             self._put(entry.get("arn"), ("lambda", name, "arn"))
         for name, entry in self.modules.items():
             self._put(entry.get("id"), ("module", name, "id"))
 
-    def _put(self, value, ref):
-        if value:
-            self.reverse[str(value)] = ref
+    def _put(self, value, ref, unique=True):
+        if not value:
+            return
+        key = str(value)
+        before = self.reverse.get(key)
+        if unique and before is not None and before != ref:
+            self.duplicates.append((key, before, ref))
+        self.reverse[key] = ref
 
     def ref_for(self, value):
         """Return (kind, name, sub) for a real ID or ARN, or None.

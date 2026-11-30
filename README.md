@@ -222,6 +222,9 @@ Campo de template: com `"type": "single_select"` e `"opcoes": "<nome>"`, o Creat
 - Regras de cada Action, extraídas das páginas da documentação oficial: erros aceitos por Action, faixa de `InvocationTimeLimitSeconds` (1 a 8), ramo `NoMatchingError` obrigatório no GetParticipantInput e Lambda sem Conditions.
 - Campos de sistema do template de caso que o flow não preenche, como `created_by`.
 - Entradas do config que o flow não usa.
+- Referências reais, como IDs e ARNs de um export da conta, são resolvidas do mesmo jeito que na execução. Um ARN que o config não tem vira um aviso informativo, porque o bloco só falha quando é executado.
+- ID repetido em duas entradas do config (view, template, módulo, fila ou Lambda) vira aviso, porque a referência vai para a última entrada.
+- ShowView exige `Id` em `ViewResource`. `Version` é opcional, porque o export guarda a versão no próprio `Id`, como `<id>:$LATEST`.
 
 Tipos de Action sem regra verificada recebem só a checagem estrutural. Para ampliar, consulte a página da Action com `get_action_doc` e acrescente a regra em `connect_sim/flow.py`.
 
