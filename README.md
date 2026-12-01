@@ -2,7 +2,7 @@
 
 Simulador local de contact flows do Amazon Connect. Ele executa o flow bloco a bloco na sua máquina, mostra o caminho percorrido e compara o resultado com o esperado, antes de publicar o flow na AWS.
 
-Os comandos `check`, `run`, `run-all`, `logs` e `conferir` não chamam a AWS. Só o comando `baixar` lê recursos da conta, e apenas com chamadas de leitura (get, list, describe).
+Os comandos `check`, `run`, `run-all`, `logs`, `conferir` e `ver` não chamam a AWS. Só `baixar` e `baixar-flow` leem recursos da conta, e apenas com chamadas de leitura (get, list, describe).
 
 ## Sumário
 
@@ -12,6 +12,7 @@ Os comandos `check`, `run`, `run-all`, `logs` e `conferir` não chamam a AWS. S�
 - [Requisitos](#requisitos)
 - [Início rápido](#início-rápido)
 - [Comandos](#comandos)
+- [Visualizador](#visualizador)
 - [Como ler o passo a passo](#como-ler-o-passo-a-passo)
 - [Cenários](#cenários)
 - [Configuração por cliente](#configuração-por-cliente)
@@ -40,6 +41,10 @@ flowchart LR
     flow --> baixar
     baixar --> export["pasta exportacao"]
     export --> conferir["conferir"]
+    arn["ARN do flow"] --> baixarFlow["baixar-flow (somente leitura)"]
+    baixarFlow --> snapshot["02-flows/baixados"]
+    snapshot --> ver["ver (visualizador, sem AWS)"]
+    export --> ver
     config --> conferir
 ```
 
@@ -62,7 +67,8 @@ Quando o flow usa um bloco sem simulador, a execução para com `NotSimulated`. 
 
 - Python 3.11. O `uv` baixa o Python 3.11 quando ele não está instalado.
 - Nenhuma dependência externa para os comandos `check`, `run`, `run-all`, `logs` e `conferir`.
-- boto3, no extra `aws`, para o comando `baixar`. Só ele importa boto3.
+- boto3, no extra `aws`, para os comandos `baixar` e `baixar-flow`. Só eles importam boto3.
+- Node.js LTS, só para compilar o front do `ver`. Os demais comandos não precisam dele.
 
 ## Início rápido
 
@@ -117,6 +123,58 @@ Lista as execuções gravadas. Com `--stream`, mostra os passos de uma execuçã
 uv run --python 3.11 -m connect_sim logs --flow <flow.json>
 uv run --python 3.11 -m connect_sim logs --flow <flow.json> --stream caso-sem-vinculo-<carimbo> --only-problems
 ```
+
+### baixar-flow
+
+Baixa o describe de um flow pelo ARN, só leitura, e grava em `02-flows/baixados/<id>.json`. Antes de sobrescrever, a versão atual vai para `02-flows/baixados/_bkp/`, que guarda só uma versão anterior por arquivo. O mesmo vale para os arquivos do `baixar`, na pasta de export. Use `--dry-run` para ver o destino sem chamar a AWS.
+
+```bash
+uv run --python 3.11 -m connect_sim baixar-flow --config <sim-stg.json> --ambiente <stg.json> --arn <arn>
+```
+
+### ver
+
+Abre o visualizador local dos flows, sem chamar a AWS. Detalhes na seção [Visualizador](#visualizador).
+
+## Visualizador
+
+O `ver` abre no navegador um visualizador local dos flows. Ele lê só arquivos que já estão em disco: os snapshots `describe-contact-flow` na pasta `02-flows` do cliente e a pasta `exportacao` de cada config. Não chama a AWS e não grava nada no flow.
+
+Para abrir:
+
+```bash
+uv run --python 3.11 -m connect_sim ver --config <sim-stg.json> --config <sim-dev.json>
+```
+
+Depois, abra http://127.0.0.1:8765. Use `--porta` para trocar a porta. Repita `--config` para cada ambiente.
+
+O front é compilado uma vez, dentro de `web/`:
+
+```bash
+cd web
+npm install
+npm run build
+```
+
+O que aparece na tela:
+
+- Seletor de flow com busca pelo nome, e o ambiente (QA ou STG) de cada flow.
+- Grafo do flow, com cada bloco na cor da sua categoria: interação, lógica, integração, roteamento ou fim. A legenda no canto mostra as cores usadas.
+- Disposição: o layout do designer, com as posições salvas no próprio flow, abre por padrão quando o flow tem essas posições. O botão troca para o layout automático.
+- Blocos arrastados: a posição fica salva só neste navegador, por flow. "Reset layout" volta ao layout escolhido. Nada é gravado no flow.
+- Rótulos das setas: aparecem só nas setas do bloco selecionado. "Show all labels" mostra todas.
+- Painel do bloco: descrição do tipo, campos na ordem do console, valores copiáveis, saídas e problemas.
+- Ligações para outros flows, como hooks de evento e transferências: aparecem como nó tracejado ao lado do bloco. Clicar nele abre o flow, se o snapshot estiver local.
+- Módulos chamados: "Open module" abre o módulo do export local. A trilha no topo permite voltar a qualquer nível.
+- Faixa de status: status, estado, tipo e os recursos usados. Os que não estão locais aparecem destacados.
+
+O viewer não baixa nada. Quando um recurso não está local, o botão "Copy download request" (ou "Copy update request") copia um pedido pronto. Cole o pedido no chat da IDE, e o download roda por `baixar` ou `baixar-flow`.
+
+Limites:
+
+- Só mostra o que já está em disco. Um flow sem `describe-contact-flow` local aparece só como resumo.
+- Não edita flow. Nada é gravado no flow nem na AWS.
+- Os rótulos de campos marcados com `*` foram reconstruídos e precisam ser conferidos no console da Connect.
 
 ## Como ler o passo a passo
 
@@ -244,6 +302,8 @@ uv run --python 3.11 --extra aws -m connect_sim baixar --config work/<cliente>/c
 
 Use `--dry-run` para listar o que seria baixado sem chamar a AWS. Repita `--flow` para baixar os recursos de mais de um flow.
 
+Antes de sobrescrever um arquivo, o `baixar` guarda a versão atual numa pasta `_bkp/`, ao lado dele. Essa pasta guarda só uma versão anterior por arquivo, então não cresce sem limite. O `baixar-flow` segue a mesma regra para os snapshots em `02-flows/baixados/`.
+
 ### conferir
 
 Compara o export com o config e com os arquivos locais. Não chama a AWS. Sai com código 1 quando há divergência.
@@ -288,6 +348,9 @@ Cada teste monta o próprio cliente temporário, com IDs inventados.
 - `baixar` com mensagem `'exportacao' aponta para fora de`: ajuste o campo `exportacao` no config para um caminho dentro de `work/<cliente>/`.
 - `baixar` sem boto3: rode com `--extra aws`, como nos exemplos, ou use o `connect-sim.ps1`, que já inclui o extra.
 - `conferir` sai com código 1: apareceu divergência nova. Revise a linha indicada. Se ela for aceita, use `--aceitar-atuais` depois de revisar.
+- `ver` diz que a porta 8765 está ocupada: escolha outra com `--porta <número>`.
+- A página do `ver` diz que o front não foi compilado: rode `npm install` e `npm run build` dentro de `web/`.
+- `baixar-flow` com `ResourceNotFoundException`: o ARN não existe na instância do ambiente informado. Confira o ARN e o arquivo de ambiente.
 
 ## Estrutura
 
@@ -302,6 +365,11 @@ connect_sim/
   logs.py         log local no formato de grupo e stream
   baixar.py       download somente leitura da AWS
   conferir.py     comparação do export com o config
+  visual_indice.py    flows com snapshot local, pelo ARN
+  visual_modelo.py    modelo do flow: blocos, campos, ligações e categorias
+  visual_servidor.py  API local e servidor do ver
+  perfis_blocos.json  nomes, ordem, descrição e categoria de cada tipo de bloco
+web/              front do ver (React, Vite e React Flow)
 examples/
   flows/          flow genérico de referência
   config/         config de exemplo com IDs fictícios
