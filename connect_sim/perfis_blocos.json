@@ -1,0 +1,186 @@
+{
+  "_comentario": "Display profile per flow block Type. 'rotulo' is the block name in the Connect console; 'campos' is the order the properties panel shows, with console-style labels. A field listed here shows even when the flow leaves it out ('not set'). Fields a flow sets but this file does not list go after the listed ones, sorted by key. Add a block type here when the viewer should show it with console names. Labels for fields marked 'revisar' are reconstructed and must be checked against the console.",
+  "_descricoes": "Textos copiados de .kiro/steering/connect-blocks.md (last_refreshed 2026-10-13). Regerar se o catalogo mudar.",
+  "blocos": {
+    "UpdateContactAttributes": {
+      "rotulo": "Set contact attributes",
+      "categoria": "logica",
+      "descricao": "Stores key-value pairs as contact attributes.",
+      "campos": [
+        {
+          "chave": "Attributes",
+          "rotulo": "Attributes",
+          "grupo": "Attributes"
+        },
+        {
+          "chave": "TargetContact",
+          "rotulo": "Target contact",
+          "grupo": "Target"
+        }
+      ]
+    },
+    "InvokeFlowModule": {
+      "rotulo": "Invoke module",
+      "categoria": "fluxo",
+      "descricao": "Calls a published module.",
+      "campos": [
+        {
+          "chave": "FlowModuleId",
+          "rotulo": "Module",
+          "grupo": "Module"
+        }
+      ]
+    },
+    "InvokeLambdaFunction": {
+      "rotulo": "AWS Lambda function",
+      "categoria": "integracao",
+      "descricao": "Calls AWS Lambda, and returns key-value pairs or JSON responses that can be used in a flow.",
+      "campos": [
+        {
+          "chave": "LambdaFunctionARN",
+          "rotulo": "Function ARN",
+          "grupo": "Function"
+        },
+        {
+          "chave": "InvocationType",
+          "rotulo": "Invocation type",
+          "grupo": "Function"
+        },
+        {
+          "chave": "InvocationTimeLimitSeconds",
+          "rotulo": "Timeout (seconds)",
+          "grupo": "Function"
+        },
+        {
+          "chave": "ResponseValidation",
+          "rotulo": "Response validation",
+          "grupo": "Response",
+          "revisar": true
+        }
+      ]
+    },
+    "Compare": {
+      "rotulo": "Check contact attributes",
+      "categoria": "logica",
+      "descricao": "Checks the values of contact attributes.",
+      "campos": [
+        {
+          "chave": "ComparisonValue",
+          "rotulo": "Comparison value",
+          "grupo": "Check",
+          "revisar": true
+        }
+      ]
+    },
+    "ShowView": {
+      "rotulo": "Show view",
+      "categoria": "interacao",
+      "descricao": "Configures UI based workflows that you can surface to users in front end applications.",
+      "campos": [
+        {
+          "chave": "ViewResource",
+          "rotulo": "View",
+          "grupo": "View"
+        },
+        {
+          "chave": "ViewData",
+          "rotulo": "View data",
+          "grupo": "View",
+          "revisar": true
+        },
+        {
+          "chave": "InvocationTimeLimitSeconds",
+          "rotulo": "Timeout (seconds)",
+          "grupo": "View"
+        }
+      ]
+    },
+    "UpdateFlowLoggingBehavior": {
+      "rotulo": "Set logging behavior",
+      "categoria": "fluxo",
+      "descricao": "Enables flow logs so you can track events as contacts interact with flows.",
+      "campos": [
+        {
+          "chave": "FlowLoggingBehavior",
+          "rotulo": "Logging behavior",
+          "grupo": "Logging"
+        }
+      ]
+    },
+    "TransferToFlow": {
+      "rotulo": "Transfer to flow",
+      "categoria": "fluxo",
+      "descricao": "Transfers the customer to another flow.",
+      "campos": [
+        {
+          "chave": "ContactFlowId",
+          "rotulo": "Flow",
+          "grupo": "Flow"
+        }
+      ]
+    },
+    "EndFlowExecution": {
+      "rotulo": "End flow / Resume",
+      "categoria": "fim",
+      "descricao": "Ends the current flow without disconnecting the contact.",
+      "campos": []
+    },
+    "UpdateContactTargetQueue": {
+      "rotulo": "Set working queue",
+      "categoria": "fluxo",
+      "descricao": "Specifies the queue to be used when Transfer to queue is invoked.",
+      "campos": [
+        {
+          "chave": "QueueId",
+          "rotulo": "Queue",
+          "grupo": "Queue",
+          "revisar": true
+        },
+        {
+          "chave": "AgentId",
+          "rotulo": "Agent",
+          "grupo": "Queue",
+          "revisar": true
+        }
+      ]
+    },
+    "TransferContactToQueue": {
+      "rotulo": "Transfer to queue",
+      "categoria": "fluxo",
+      "descricao": "In most flows, this block ends the current flow and places the customer in queue. When used in a customer queue flow, this block transfers a contact already in a queue to another queue.",
+      "campos": []
+    },
+    "UpdateContactEventHooks": {
+      "rotulo": "Set event flow",
+      "categoria": "fluxo",
+      "descricao": "Specifies which flow to run during a contact event.",
+      "campos": [
+        {
+          "chave": "EventHooks",
+          "rotulo": "Event hooks",
+          "grupo": "Hooks",
+          "revisar": true
+        }
+      ]
+    },
+    "GetCustomerProfile": {
+      "rotulo": "Customer profiles",
+      "categoria": "integracao",
+      "descricao": "You can retrieve, create, and update a customer profile.",
+      "campos": []
+    },
+    "AssociateContactToCustomerProfile": {
+      "rotulo": "Customer profiles",
+      "categoria": "integracao",
+      "descricao": "You can retrieve, create, and update a customer profile.",
+      "campos": []
+    },
+    "DisconnectParticipant": {
+      "rotulo": "Disconnect / hang up",
+      "categoria": "fim",
+      "descricao": "Disconnects a contact.",
+      "campos": []
+    }
+  },
+  "_categorias": "interacao, logica, integracao, fluxo, fim. Usadas para cor do bloco no viewer. Tipo sem categoria cai em outro."
+}

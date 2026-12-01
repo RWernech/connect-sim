@@ -17,6 +17,7 @@ work/<cliente>/. If it does not, the command stops before any AWS call.
 """
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,6 +25,11 @@ from .config import ConfigError
 from .flow import check
 
 KINDS = ("view", "module", "template")
+# A download keeps the current file and one previous version, in this folder next to it.
+BKP_DIR = "_bkp"
+# Flow describe snapshots from --arn land here; visual_indice reads them.
+FLOW_DIR = Path("02-flows") / "baixados"
+ARN_FLOW = re.compile(r"instance/([0-9a-fA-F-]{36})/contact-flow/([0-9a-fA-F-]{36})$")
 
 
 def load_ambiente(path):
@@ -121,8 +127,13 @@ class Downloader:
         self.config, self.env, self.out = config, env, out
 
     def save(self, filename, data):
+        """Write one file. The version it replaces moves to _bkp/, which holds only one previous version."""
         self.out.mkdir(parents=True, exist_ok=True)
         path = self.out / filename
+        if path.exists():
+            bkp = self.out / BKP_DIR
+            bkp.mkdir(exist_ok=True)
+            path.replace(bkp / filename)
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
         return filename
 
@@ -197,6 +208,12 @@ class Downloader:
                 "firstName": identity.get("FirstName"), "lastName": identity.get("LastName")}
         return {"arquivos": [self.save(f"agente-{name}.json", data)]}
 
+    def flow(self, flow_id):
+        """Save the describe-contact-flow output for one flow, in the format visual_indice reads."""
+        described = self.connect.describe_contact_flow(InstanceId=self.env["instance"], ContactFlowId=flow_id)
+        described.pop("ResponseMetadata", None)
+        return {"arquivos": [self.save(f"{flow_id}.json", described)]}
+
 
 def run(config, env, flows, dry_run=False):
     """Download (or, with dry_run, list) the resources for these flows. Return the exit code."""
@@ -232,3 +249,37 @@ def run(config, env, flows, dry_run=False):
     failed = [r for r in report if not r["ok"]]
     print(f"\n{len(report) - len(failed)} de {len(report)} itens gravados em {target}")
     return 1 if failed else 0
+
+
+def flow_ids_from_arn(arn):
+    """Return (instance id, flow id) from a flow ARN. Raise ConfigError when the text is not a flow ARN."""
+    hit = ARN_FLOW.search(str(arn).strip())
+    if not hit:
+        raise ConfigError(f"ARN de flow invalido: {arn!r}")
+    return hit.group(1).lower(), hit.group(2).lower()
+
+
+def run_flow(config, env, arn, dry_run=False):
+    """Download (or, with dry_run, show) the describe snapshot of one flow. Return the exit code.
+
+    The flow must belong to the environment in the ambiente file. The snapshot goes to
+    02-flows/baixados inside the client folder. Only the read call describe-contact-flow is made.
+    """
+    if env["environment"] != config.ambiente:
+        raise ConfigError(
+            f"ambiente do arquivo ({env['environment']!r}) difere do config ({config.ambiente!r})")
+    instance, flow_id = flow_ids_from_arn(arn)
+    if instance != str(env["instance"]).lower():
+        raise ConfigError(f"ARN da instancia {instance} nao e a do ambiente {env['environment']}")
+    out = client_root(config).resolve() / FLOW_DIR
+    if dry_run:
+        print(f"Baixaria o flow {flow_id} para {out / (flow_id + '.json')}, sem chamar a AWS.")
+        return 0
+    dl = Downloader(config, env, out)
+    try:
+        dl.flow(flow_id)
+    except Exception as exc:  # reported; the caller decides what to do next
+        print(f"ERRO   flow {flow_id}: {type(exc).__name__}: {exc}")
+        return 1
+    print(f"OK     flow {flow_id} gravado em {out / (flow_id + '.json')}")
+    return 0

@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import baixar, conferir, engine, logs
+from . import baixar, conferir, engine, logs, visual_servidor
 from . import flow as flowmod
 from . import scenario as scen
 from .config import Config, ConfigError
@@ -55,11 +55,24 @@ def build_parser():
     p.add_argument("--dry-run", action="store_true", help="so lista o que seria baixado; nao chama a AWS")
     p.set_defaults(func=cmd_baixar)
 
+    p = sub.add_parser("baixar-flow", help="baixa o describe de um flow pelo ARN, so leitura, para 02-flows/baixados")
+    p.add_argument("--config", required=True, help="config do cliente, ex.: work/<cliente>/config/sim-stg.json")
+    p.add_argument("--ambiente", required=True, help="arquivo do ambiente do cliente, ex.: work/<cliente>/config/stg.json")
+    p.add_argument("--arn", required=True, help="ARN do flow, ex.: arn:aws:connect:...:instance/<id>/contact-flow/<id>")
+    p.add_argument("--dry-run", action="store_true", help="so mostra o destino; nao chama a AWS")
+    p.set_defaults(func=cmd_baixar_flow)
+
     p = sub.add_parser("conferir", help="confere os downloads com o config e os arquivos locais; nao chama a AWS")
     p.add_argument("--config", required=True, help="config do cliente")
     p.add_argument("--aceitar-atuais", action="store_true",
                    help="grava as divergencias atuais no arquivo de aceitas do config; so use depois de revisar")
     p.set_defaults(func=cmd_conferir)
+
+    p = sub.add_parser("ver", help="abre o visualizador local (somente leitura) dos flows com snapshot local")
+    p.add_argument("--config", action="append", required=True,
+                   help="config do cliente; repita para cada ambiente, ex.: work/<cliente>/config/sim-stg.json")
+    p.add_argument("--porta", type=int, default=visual_servidor.PORTA_PADRAO, help="porta em 127.0.0.1 (padrao: 8765)")
+    p.set_defaults(func=cmd_ver)
     return parser
 
 
@@ -236,6 +249,12 @@ def cmd_baixar(args):
     return baixar.run(config, env, flows, dry_run=args.dry_run)
 
 
+def cmd_baixar_flow(args):
+    config = Config(args.config)
+    env = baixar.load_ambiente(args.ambiente)
+    return baixar.run_flow(config, env, args.arn, dry_run=args.dry_run)
+
+
 def cmd_conferir(args):
     config = Config(args.config)
     lines, falhas = conferir.conferir(config)
@@ -250,6 +269,12 @@ def cmd_conferir(args):
     novas = distintas - aceitas
     print(f"\n{len(novas)} divergencia(s) nova(s), {len(distintas) - len(novas)} aceita(s).")
     return 1 if novas else 0
+
+
+def cmd_ver(args):
+    configs = [Config(path) for path in args.config]
+    app = visual_servidor.Visualizador(configs, raiz=baixar.client_root(configs[0]))
+    return visual_servidor.servir(app, args.porta)
 
 
 def main(argv=None):
